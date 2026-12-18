@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Time Blocks</title>
+<meta name="claude:search" content="A dark, cinematic work-block timer for iPhone. It counts down 15, 30, 60 or custom-minute blocks back to back, chimes and flashes at the end of each, and asks what you worked on so you can dictate a note with the keyboard mic. Each day's blocks show as a log, with missed blocks marked. Similar to a Pomodoro timer or timesheet logger.">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Time Blocks">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0a0a0d">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@200;300;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0a0a0d;--panel:#16161c;--line:#26262f;--ink:#f4f2ef;--dim:#9a98a3;--red:#ff3b47;--red2:#ff6b74;--ok:#46d39a}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{background:var(--bg)}
+body{margin:0;color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip;padding:env(safe-area-inset-top) env(safe-area-inset-right) calc(env(safe-area-inset-bottom) + 24px) env(safe-area-inset-left)}
+button,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none}
+:focus-visible{outline:2px solid var(--red2);outline-offset:2px}
+.wrap{max-width:560px;margin:0 auto;padding:0 18px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{display:flex;align-items:center;justify-content:space-between;padding:14px 0 4px}
+header h1{font:700 20px/1.1 "Inter Tight",sans-serif;margin:0;letter-spacing:-.01em}
+#sync{display:flex;align-items:center;gap:7px;font-size:13px;color:var(--dim)}
+#sync i{width:8px;height:8px;border-radius:50%;background:var(--dim)}
+#sync[data-s=ok] i{background:var(--ok)}#sync[data-s=busy] i{background:#ffc247}#sync[data-s=off] i{background:var(--red)}
+</style>
+<div class="wrap">
+<header><h1>Time Blocks</h1><div id="sync" data-s="busy" role="status"><i></i><span id="syncT">Connecting</span></div></header>
+
+<style>
+.hero{position:relative;margin:8px auto 0;width:min(78vw,340px);aspect-ratio:1}
+.hero svg{width:100%;height:100%;transform:rotate(-90deg)}
+.hero circle{fill:none;stroke-width:10}
+#track{stroke:var(--line)}
+#arc{stroke:var(--red);stroke-linecap:round;transition:stroke-dashoffset .4s linear}
+.hero .mid{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
+#clock{font:200 clamp(56px,19vw,84px)/1 "Inter Tight",sans-serif;font-variant-numeric:tabular-nums;letter-spacing:-.03em}
+#range{font-size:15px;color:var(--dim);margin-top:8px}
+#stateL{font:600 13px/1 Inter,sans-serif;color:var(--red2);margin-top:10px}
+#banner{display:none;margin:14px 0 0;padding:12px 14px;border-radius:12px;background:#2a1216;color:#ffd5d8;font-size:15px;width:100%;text-align:left}
+#banner.on{display:block}
+</style>
+<section class="hero" aria-label="Timer">
+<svg viewBox="0 0 220 220" aria-hidden="true"><circle id="track" cx="110" cy="110" r="100"/><circle id="arc" cx="110" cy="110" r="100" stroke-dasharray="628.3" stroke-dashoffset="628.3"/></svg>
+<div class="mid"><div id="clock">15:00</div><div id="range">Ready when you are</div><div id="stateL"></div></div>
+</section>
+<button id="banner"></button>
+
+<style>
+.ctl{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:18px}
+.btn{min-height:52px;border-radius:14px;font-weight:600;font-size:17px;display:flex;align-items:center;justify-content:center;gap:8px;background:var(--panel);border:1px solid var(--line)}
+.btn.main{background:var(--red);border-color:var(--red);color:#fff}
+.btn.wide{grid-column:1/-1}
+.btn svg{width:20px;height:20px}
+.btn[hidden]{display:none}
+</style>
+<div class="ctl">
+<button class="btn main" id="startBtn">Start</button>
+<button class="btn" id="restartBtn">Restart now</button>
+<button class="btn wide" id="recBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span id="recT">Record a note</span></button>
+</div>
+
+<style>
+.len{margin-top:22px}
+.len h2,.log h2{font:600 13px/1 Inter,sans-serif;color:var(--dim);margin:0 0 10px}
+.chips{display:flex;gap:8px;flex-wrap:wrap}
+.chip{min-height:44px;padding:0 18px;border-radius:999px;background:var(--panel);border:1px solid var(--line);font-weight:600}
+.chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+#customRow{display:none;gap:8px;margin-top:10px;align-items:center}
+#customRow.on{display:flex}
+#customIn{width:96px;min-height:44px;font-size:16px;border-radius:12px;border:1px solid var(--line);background:var(--panel);padding:0 12px}
+#customRow small{color:var(--dim);font-size:13px}
+#lenNote{font-size:13px;color:var(--dim);margin-top:8px;min-height:20px}
+.wake{display:flex;align-items:center;justify-content:space-between;margin-top:14px;padding:12px 14px;border-radius:14px;background:var(--panel);border:1px solid var(--line)}
+.wake small{display:block;color:var(--dim);font-size:13px}
+.sw{width:52px;height:32px;border-radius:999px;background:var(--line);position:relative;flex:none}
+.sw::after{content:"";position:absolute;top:3px;left:3px;width:26px;height:26px;border-radius:50%;background:#fff;transition:transform .2s}
+.sw[aria-checked=true]{background:var(--ok)}.sw[aria-checked=true]::after{transform:translateX(20px)}
+</style>
+<section class="len">
+<h2>Block length</h2>
+<div class="chips" id="chips"></div>
+<div id="customRow"><input id="customIn" type="number" inputmode="numeric" min="1" max="240" step="1" placeholder="Minutes" aria-label="Custom minutes"><button class="chip" id="customSet">Set</button><small>1 to 240 min</small></div>
+<div id="lenNote"></div>
+<div class="wake"><div>Keep screen on<small id="wakeSub">So the chime and flash reach you</small></div><button class="sw" id="wakeSw" role="switch" aria-checked="false" aria-label="Keep screen on"></button></div>
+</section>
+
+<style>
+.log{margin-top:26px}
+.dayNav{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
+.dayNav h3{font:700 22px/1.1 "Inter Tight",sans-serif;margin:0}
+.dayNav div{display:flex;gap:6px}
+.ib{width:44px;height:44px;border-radius:12px;background:var(--panel);border:1px solid var(--line);display:grid;place-items:center}
+.ib svg{width:18px;height:18px}
+.ib:disabled{opacity:.35}
+#copyBtn{width:auto;padding:0 14px;font-weight:600;font-size:14px}
+#rows{display:flex;flex-direction:column;gap:8px}
+.row{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;text-align:left;padding:14px;border-radius:14px;background:var(--panel);border:1px solid var(--line);width:100%}
+.row .t{font:600 15px/1.3 "Inter Tight",sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}
+.row .m{font-size:13px;color:var(--dim);grid-column:1}
+.row .n{grid-row:1/3;grid-column:2;font-size:15px;overflow-wrap:anywhere;white-space:pre-wrap}
+.row.miss{border-color:#4a1d22}.row.miss .n{color:var(--red2)}
+.row.now{border-color:var(--red)}
+#empty{color:var(--dim);font-size:15px;padding:18px 0}
+#toast{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 20px);transform:translate(-50%,20px);opacity:0;background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:999px;font-weight:600;font-size:14px;transition:.25s;pointer-events:none}
+#toast.on{opacity:1;transform:translate(-50%,0)}
+</style>
+<section class="log">
+<h2>Log</h2>
+<div class="dayNav"><h3 id="dayT">Today</h3><div>
+<button class="ib" id="copyBtn">Copy day</button>
+<button class="ib" id="prevDay" aria-label="Previous day"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M15 5l-7 7 7 7"/></svg></button>
+<button class="ib" id="nextDay" aria-label="Next day"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M9 5l7 7-7 7"/></svg></button>
+</div></div>
+<div id="rows"></div>
+<div id="empty">No blocks yet. Press Start and your blocks will show here.</div>
+</section>
+</div>
+<div id="toast" role="status"></div>
+
+<style>
+#flash{position:fixed;inset:0;background:var(--red);opacity:0;pointer-events:none;z-index:40}
+#flash.go{animation:fl 1.8s ease-out}
+@keyframes fl{0%,30%,60%{opacity:.85}15%,45%{opacity:.15}100%{opacity:0}}
+#sheetBg{position:fixed;inset:0;background:#000a;z-index:50;display:none;align-items:flex-end;justify-content:center}
+#sheetBg.on{display:flex}
+#sheet{width:100%;max-width:560px;background:#121217;border-top:1px solid var(--line);border-radius:22px 22px 0 0;padding:18px 18px calc(env(safe-area-inset-bottom) + 18px)}
+#sheet h3{font:700 24px/1.1 "Inter Tight",sans-serif;margin:0}
+#sheet p{margin:4px 0 14px;color:var(--dim);font-size:14px}
+#note{width:100%;min-height:120px;resize:vertical;border-radius:14px;border:1px solid var(--line);background:var(--panel);padding:12px 14px;font-size:16px;line-height:1.45}
+.sRow{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
+#delBtn{color:var(--red2)}
+#micHint{font-size:13px;color:var(--dim);margin-top:8px}
+</style>
+<div id="flash"></div>
+<div id="sheetBg"><div id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetT">
+<h3 id="sheetT">What did you work on?</h3>
+<p id="sheetSub"></p>
+<button class="btn wide main" id="dictBtn" style="width:100%"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>Record</button>
+<div id="micHint">Then tap the mic on your keyboard and speak.</div>
+<textarea id="note" placeholder="Type or dictate what you did" aria-label="Note" style="margin-top:12px"></textarea>
+<div class="sRow"><button class="btn" id="cancelBtn">Cancel</button><button class="btn main" id="saveBtn">Save</button></div>
+<div class="sRow"><button class="btn wide" id="delBtn">Delete block</button></div>
+</div></div>
+
+<script>
+{
+const $=i=>document.getElementById(i), MIN=60000, MAXMISS=12, PRESETS=[15,30,60], C=628.3;
+const ls={get(k,f){try{const v=localStorage.getItem(k);return v?JSON.parse(v):f}catch{return f}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
+let S=ls.get('tb_state',{running:false,blockStart:0,len:15,nextLen:15,updatedAt:0});
+let B=ls.get('tb_blocks',{});
+let P=ls.get('tb_pending',{});
+let db=null,uid=null,coll=null,custom=false,dayOff=0,sheetId=null,wl=null,wantWake=false,ac=null,lastMiss=0;
+
+const persist=()=>{ls.set('tb_state',S);ls.set('tb_blocks',B);ls.set('tb_pending',P)};
+const pad=n=>String(n).padStart(2,'0');
+const tm=ms=>new Date(ms).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
+const dkey=ms=>{const d=new Date(ms);return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())};
+const dayStart=off=>{const d=new Date();d.setHours(0,0,0,0);d.setDate(d.getDate()+off);return d.getTime()};
+const range=b=>tm(b.start)+' – '+tm(b.start+b.len*MIN);
+const toast=t=>{const e=$('toast');e.textContent=t;e.classList.add('on');clearTimeout(toast.h);toast.h=setTimeout(()=>e.classList.remove('on'),1800)};
+const sync=(s,t)=>{$('sync').dataset.s=s;$('syncT').textContent=t};
+
+/* ---------- storage: local first, then private db ---------- */
+function put(id,obj,slot){obj.id=id;obj.updatedAt=Date.now();if(id==='timer')S=obj;else B[id]=obj;P[id]=slot?'slot':1;persist();flush()}
+const putTimer=()=>put('timer',{...S});
+let chain=Promise.resolve();
+function flush(){
+  if(!coll)return;
+  chain=chain.then(async()=>{
+    const ids=Object.keys(P);if(!ids.length)return;
+    sync('busy','Saving');
+    for(const id of ids){
+      const ref=db.doc('data/users/'+uid+'/'+id), obj=id==='timer'?S:B[id];
+      try{
+        if(!obj){delete P[id];continue}
+        if(P[id]==='slot'){const s=await ref.get();if(s.exists){delete P[id];continue}}
+        await ref.set(obj);delete P[id];
+      }catch(e){sync('off','Not synced · saved on this phone');persist();return}
+    }
+    persist();sync('ok','Synced');
+  });
+}
+function merge(snap){
+  for(const d of snap.docs){
+    const x=d.data();if(!x)continue;const id=x.id||d.id;
+    if(id==='timer'){if(!P.timer&&(x.updatedAt||0)>(S.updatedAt||0))S={...x}}
+    else if(!P[id]&&(!B[id]||(x.updatedAt||0)>(B[id].updatedAt||0)))B[id]={...x};
+  }
+  persist();
+  if(!snap.metadata?.fromCache&&!Object.keys(P).length)sync('ok','Synced');
+  render();
+}
+async function connect(){
+  const to=setTimeout(()=>{if(!coll)sync('off','Offline · saving on this phone')},10000);
+  try{
+    const user=await window.claude?.use?.('user');db=await window.claude?.use?.('db');
+    uid=user?await user.id():null;
+    if(!db||!uid){clearTimeout(to);sync('off','Not signed in · saving on this phone');return}
+    coll=db.collection('data/users/'+uid);
+    coll.onSnapshot(s=>{clearTimeout(to);merge(s)},()=>sync('off','Not synced · saved on this phone'));
+    flush();
+  }catch{clearTimeout(to);sync('off','Offline · saving on this phone')}
+}
+
+/* ---------- timer ---------- */
+const cur=()=>S.running?{id:'b'+S.blockStart,start:S.blockStart,len:S.len}:null;
+function advance(){
+  if(!S.running)return;
+  const now=Date.now(),ended=[];
+  while(S.running&&now>=S.blockStart+S.len*MIN){
+    ended.push({start:S.blockStart,len:S.len});
+    S.blockStart+=S.len*MIN;S.len=S.nextLen;
+    if(ended.length>=MAXMISS){S.running=false;lastMiss=MAXMISS}
+  }
+  if(!ended.length)return;
+  for(const b of ended){const id='b'+b.start;if(!B[id])put(id,{start:b.start,len:b.len,note:'',deleted:false},true)}
+  putTimer();
+  const last=ended[ended.length-1],fresh=now-(last.start+last.len*MIN)<8000&&document.visibilityState==='visible';
+  if(fresh&&ended.length===1)blockEnd('b'+last.start);
+  render();
+}
+function closePartial(){
+  const c=cur();if(!c)return null;
+  const mins=Math.floor((Date.now()-c.start)/MIN);
+  if(mins<1)return null;
+  const id=c.id;put(id,{...(B[id]||{note:''}),start:c.start,len:mins,deleted:false});return id;
+}
+function start(){unlock();const n=Date.now();S={...S,running:true,blockStart:n,len:S.nextLen};lastMiss=0;putTimer();render()}
+function stop(){const id=closePartial();S={...S,running:false};putTimer();render();if(id&&!B[id].note)openSheet(id)}
+function restart(){unlock();const id=closePartial();S={...S,running:true,blockStart:Date.now(),len:S.nextLen};putTimer();render();if(id&&!B[id].note)openSheet(id)}
+function setLen(v){
+  S={...S,nextLen:v};if(!S.running)S.len=v;putTimer();
+  $('lenNote').textContent=S.running&&S.len!==v?'Starts with the next block. Tap Restart now to use it right away.':'';render();
+}
+
+/* ---------- alert ---------- */
+function unlock(){
+  try{if(navigator.audioSession)navigator.audioSession.type='playback'}catch{}
+  try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();ac.resume?.()}catch{}
+}
+function chime(){
+  if(!ac)return;try{
+    const t=ac.currentTime;[[880,0],[1320,.18],[880,.6],[1320,.78]].forEach(([f,d])=>{
+      const o=ac.createOscillator(),g=ac.createGain();o.type='sine';o.frequency.value=f;
+      g.gain.setValueAtTime(0,t+d);g.gain.linearRampToValueAtTime(.35,t+d+.02);g.gain.exponentialRampToValueAtTime(.001,t+d+.5);
+      o.connect(g).connect(ac.destination);o.start(t+d);o.stop(t+d+.55)});
+  }catch{}
+}
+function blockEnd(id){const f=$('flash');f.classList.remove('go');void f.offsetWidth;f.classList.add('go');chime();if(!sheetId)openSheet(id)}
+async function wake(on){
+  wantWake=on;$('wakeSw').setAttribute('aria-checked',on);
+  if(!on){try{await wl?.release()}catch{}wl=null;return}
+  try{if(!navigator.wakeLock)throw 0;wl=await navigator.wakeLock.request('screen')}
+  catch{wantWake=false;$('wakeSw').setAttribute('aria-checked',false);$('wakeSub').textContent='Not available here. Set Auto-Lock to Never while you work.'}
+}
+
+/* ---------- sheet ---------- */
+function openSheet(id,draft){
+  const c=cur(),b=B[id]||(c&&c.id===id?{start:c.start,len:c.len,note:''}:null);if(!b)return;
+  sheetId=id;$('sheetSub').textContent=range(b)+' · '+b.len+' min';
+  $('sheetT').textContent=b.note?'Edit note':'What did you work on?';
+  $('note').value=draft??b.note??'';$('delBtn').hidden=!B[id];
+  $('sheetBg').classList.add('on');
+}
+const closeSheet=()=>{sheetId=null;$('sheetBg').classList.remove('on');$('note').blur()};
+function saveSheet(){
+  const id=sheetId,c=cur();const base=B[id]||(c&&c.id===id?{start:c.start,len:c.len}:null);if(!base)return closeSheet();
+  put(id,{...base,note:$('note').value.trim(),deleted:false});closeSheet();toast('Saved');render();
+}
+function delSheet(){const id=sheetId;if(B[id])put(id,{...B[id],deleted:true});closeSheet();toast('Deleted');render()}
+
+/* ---------- render ---------- */
+const unlogged=()=>Object.values(B).filter(b=>!b.deleted&&!b.note&&b.start>=dayStart(0)).sort((a,b)=>b.start-a.start);
+function recTarget(){const u=unlogged();if(u.length)return u[0].id;const c=cur();if(c)return c.id;return null}
+function renderTimer(){
+  const c=cur(),now=Date.now();
+  if(c){
+    const end=c.start+c.len*MIN,left=Math.max(0,end-now),f=Math.min(1,(now-c.start)/(c.len*MIN));
+    $('clock').textContent=Math.floor(left/MIN)+':'+pad(Math.floor(left%MIN/1000));
+    $('range').textContent=tm(c.start)+' – '+tm(end);
+    $('stateL').textContent=c.len+' min block'+(S.nextLen!==c.len?' · next '+S.nextLen+' min':'');
+    $('arc').style.strokeDashoffset=C*(1-f);
+  }else{
+    $('clock').textContent=S.nextLen+':00';$('range').textContent='Ready when you are';$('stateL').textContent='';
+    $('arc').style.strokeDashoffset=C;
+  }
+}
+function render(){
+  renderTimer();
+  $('startBtn').textContent=S.running?'Stop':'Start';
+  $('restartBtn').hidden=!S.running;
+  $('startBtn').classList.toggle('wide',!S.running);
+  const t=recTarget();$('recBtn').disabled=!t;$('recBtn').style.opacity=t?1:.45;
+  const u=unlogged().length;
+  $('recT').textContent=t?(u?'Log last block':'Note for this block'):'Start a block to log it';
+  const ban=$('banner');
+  if(lastMiss){ban.textContent='The timer stopped after '+MAXMISS+' blocks in a row with no app open. Log what you can below.';ban.classList.add('on')}
+  else if(u>1){ban.textContent=u+' blocks today still need a note. Tap to log the latest.';ban.classList.add('on')}
+  else ban.classList.remove('on');
+  $('chips').replaceChildren(...[...PRESETS,'Custom'].map(v=>{
+    const b=document.createElement('button');b.className='chip';
+    const on=v==='Custom'?(custom||!PRESETS.includes(S.nextLen)):(!custom&&S.nextLen===v);
+    b.setAttribute('aria-pressed',on);b.textContent=v==='Custom'?(PRESETS.includes(S.nextLen)?'Custom':'Custom · '+S.nextLen):v+' min';
+    b.onclick=()=>{if(v==='Custom'){custom=true;$('customIn').value=S.nextLen;render();$('customIn').focus()}else{custom=false;setLen(v)}};return b}));
+  $('customRow').classList.toggle('on',custom);
+  // log
+  const ds=dayStart(dayOff),de=dayStart(dayOff+1);
+  $('dayT').textContent=dayOff===0?'Today':dayOff===-1?'Yesterday':new Date(ds).toLocaleDateString([],{weekday:'short',month:'short',day:'numeric'});
+  $('nextDay').disabled=dayOff>=0;
+  let list=Object.values(B).filter(b=>!b.deleted&&b.start>=ds&&b.start<de).sort((a,b)=>b.start-a.start);
+  const c=cur();
+  const rows=[];
+  if(c&&c.start>=ds&&c.start<de&&!B[c.id])rows.push({...c,now:true,note:''});
+  rows.push(...list.map(b=>({...b,now:c&&c.id==='b'+b.start&&b.id===c.id})));
+  $('rows').replaceChildren(...rows.map(b=>{
+    const r=document.createElement('button');r.className='row'+(b.now?' now':!b.note?' miss':'');
+    const t=document.createElement('div');t.className='t';t.textContent=range(b);
+    const m=document.createElement('div');m.className='m';m.textContent=b.len+' min'+(b.now?' · now':'');
+    const n=document.createElement('div');n.className='n';n.textContent=b.note||(b.now?'In progress':'Not logged');
+    r.append(t,n,m);r.onclick=()=>openSheet(b.id||'b'+b.start);return r}));
+  $('empty').style.display=rows.length?'none':'block';
+}
+
+/* ---------- events ---------- */
+$('startBtn').onclick=()=>S.running?stop():start();
+$('restartBtn').onclick=restart;
+$('recBtn').onclick=()=>{unlock();const t=recTarget();if(t)openSheet(t)};
+$('banner').onclick=()=>{lastMiss=0;const u=unlogged();if(u.length)openSheet(u[0].id);render()};
+$('customSet').onclick=()=>{
+  const v=Number($('customIn').value);
+  if(!Number.isInteger(v)||v<1||v>240){toast('Use whole minutes, 1 to 240');return}
+  custom=false;setLen(v);$('customIn').blur();
+};
+$('customIn').onkeydown=e=>{if(e.key==='Enter')$('customSet').click()};
+$('wakeSw').onclick=()=>wake(!wantWake);
+$('prevDay').onclick=()=>{dayOff--;render()};
+$('nextDay').onclick=()=>{if(dayOff<0)dayOff++;render()};
+$('copyBtn').onclick=async()=>{
+  const ds=dayStart(dayOff),de=dayStart(dayOff+1);
+  const l=Object.values(B).filter(b=>!b.deleted&&b.start>=ds&&b.start<de).sort((a,b)=>a.start-b.start);
+  if(!l.length){toast('Nothing to copy');return}
+  const txt=$('dayT').textContent+'\n'+l.map(b=>range(b)+' ('+b.len+' min): '+(b.note||'Not logged')).join('\n');
+  try{await navigator.clipboard.writeText(txt);toast('Day copied')}catch{toast('Copy not allowed here')}
+};
+$('dictBtn').onclick=()=>{const n=$('note');n.focus();n.setSelectionRange(n.value.length,n.value.length)};
+$('saveBtn').onclick=saveSheet;$('cancelBtn').onclick=closeSheet;$('delBtn').onclick=delSheet;
+$('sheetBg').onclick=e=>{if(e.target.id==='sheetBg')closeSheet()};
+addEventListener('keydown',e=>{if(e.key==='Escape'&&sheetId)closeSheet()});
+addEventListener('pointerdown',unlock,{once:true});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){advance();render();if(wantWake)wake(true)}});
+setInterval(()=>{if(document.visibilityState==='visible'){advance();renderTimer()}},250);
+
+/* keep an open note through a page reload */
+const hot=window.claude?.hot;
+hot?.snapshot?.(()=>({sheetId,draft:sheetId?$('note').value:null}));
+const boot=d=>{advance();render();if(d?.sheetId)openSheet(d.sheetId,d.draft)};
+hot?.ready?hot.ready(boot):boot(hot?.data??{});
+connect();
+}
+</script>
+</body>
