@@ -9,6 +9,10 @@ Single file: `index.html`. No build step, no dependencies.
 1. Open the Pages link for this repo in Safari.
 2. Tap Share, then Add to Home Screen.
 
+## Hold to talk
+
+In the note sheet, hold the red button, speak, and let go. The words land in the note box. iOS blocks the speech API for apps added to the Home Screen (WebKit bug 225298), so there the button falls back to focusing the note box for the keyboard mic. In a Safari tab it should give live text.
+
 ## Notes
 
 - Blocks and notes are saved in the phone's local storage. Cross-device sync only works inside Claude, where the artifact runtime provides it. Elsewhere the status dot reads "Not signed in" and the app keeps working locally.

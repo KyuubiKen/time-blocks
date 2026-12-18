@@ -139,13 +139,16 @@ header h1{font:700 20px/1.1 "Inter Tight",sans-serif;margin:0;letter-spacing:-.0
 .sRow{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
 #delBtn{color:var(--red2)}
 #micHint{font-size:13px;color:var(--dim);margin-top:8px}
+#dictBtn{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:none}
+#dictBtn.live{background:var(--red2);border-color:var(--red2);animation:pulse 1.2s ease-in-out infinite}
+@keyframes pulse{50%{box-shadow:0 0 0 10px #ff3b4733}}
 </style>
 <div id="flash"></div>
 <div id="sheetBg"><div id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetT">
 <h3 id="sheetT">What did you work on?</h3>
 <p id="sheetSub"></p>
-<button class="btn wide main" id="dictBtn" style="width:100%"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>Record</button>
-<div id="micHint">Then tap the mic on your keyboard and speak.</div>
+<button class="btn wide main" id="dictBtn" style="width:100%"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span id="dictT">Hold to talk</span></button>
+<div id="micHint" role="status">Hold the button, speak, then let go.</div>
 <textarea id="note" placeholder="Type or dictate what you did" aria-label="Note" style="margin-top:12px"></textarea>
 <div class="sRow"><button class="btn" id="cancelBtn">Cancel</button><button class="btn main" id="saveBtn">Save</button></div>
 <div class="sRow"><button class="btn wide" id="delBtn">Delete block</button></div>
@@ -269,9 +272,46 @@ function openSheet(id,draft){
   sheetId=id;$('sheetSub').textContent=range(b)+' · '+b.len+' min';
   $('sheetT').textContent=b.note?'Edit note':'What did you work on?';
   $('note').value=draft??b.note??'';$('delBtn').hidden=!B[id];
-  $('sheetBg').classList.add('on');
+  $('sheetBg').classList.add('on');dictUI();
 }
-const closeSheet=()=>{sheetId=null;$('sheetBg').classList.remove('on');$('note').blur()};
+
+/* ---------- hold to talk (falls back to the keyboard mic) ---------- */
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+let rec=null,holding=false,listening=false,voiceOff=!SR,dictBase='';
+function dictUI(){
+  $('dictBtn').classList.toggle('live',listening);$('dictBtn').setAttribute('aria-pressed',listening);
+  $('dictT').textContent=listening?'Listening. Let go to stop':voiceOff?'Type or use keyboard mic':'Hold to talk';
+  $('micHint').textContent=voiceOff?'Voice is not available here. Tap the note box, then use the mic on your keyboard.':'Hold the button, speak, then let go.';
+}
+function typeNote(){const n=$('note');n.focus();n.setSelectionRange(n.value.length,n.value.length)}
+function audioMode(m){try{if(navigator.audioSession)navigator.audioSession.type=m}catch{}}
+function startDict(){
+  if(listening||holding||voiceOff)return;
+  holding=true;dictBase=$('note').value.trim();
+  try{
+    audioMode('play-and-record');
+    const r=rec=new SR();r.lang=navigator.language||'en-US';r.continuous=true;r.interimResults=true;
+    r.onstart=()=>{if(rec!==r)return;listening=true;dictUI();if(!holding)stopDict()};
+    r.onresult=e=>{
+      if(rec!==r)return;
+      let t='';for(let i=0;i<e.results.length;i++)t+=e.results[i][0].transcript;
+      t=t.trim();$('note').value=dictBase&&t?dictBase+' '+t:dictBase+t;
+    };
+    r.onerror=e=>{
+      if(e.error==='no-speech'||e.error==='aborted')return;
+      if(['not-allowed','service-not-allowed','audio-capture','language-not-supported'].includes(e.error)){voiceOff=true;toast('Voice is blocked here. Use the keyboard mic.')}
+      else toast("Couldn't hear that. Try again.");
+    };
+    r.onend=()=>{if(rec===r){rec=null;listening=false;holding=false}audioMode('playback');dictUI();if(voiceOff&&sheetId)typeNote()};
+    r.start();
+  }catch{voiceOff=true;holding=false;rec=null;listening=false;audioMode('playback');dictUI();typeNote()}
+}
+function stopDict(){
+  holding=false;
+  if(!rec)return;
+  try{listening?rec.stop():rec.abort()}catch{}
+}
+const closeSheet=()=>{stopDict();sheetId=null;$('sheetBg').classList.remove('on');$('note').blur()};
 function saveSheet(){
   const id=sheetId,c=cur();const base=B[id]||(c&&c.id===id?{start:c.start,len:c.len}:null);if(!base)return closeSheet();
   put(id,{...base,note:$('note').value.trim(),deleted:false});closeSheet();toast('Saved');render();
@@ -351,12 +391,20 @@ $('copyBtn').onclick=async()=>{
   const txt=$('dayT').textContent+'\n'+l.map(b=>range(b)+' ('+b.len+' min): '+(b.note||'Not logged')).join('\n');
   try{await navigator.clipboard.writeText(txt);toast('Day copied')}catch{toast('Copy not allowed here')}
 };
-$('dictBtn').onclick=()=>{const n=$('note');n.focus();n.setSelectionRange(n.value.length,n.value.length)};
+{
+  const d=$('dictBtn');
+  d.addEventListener('pointerdown',e=>{if(voiceOff)return;e.preventDefault();try{d.setPointerCapture(e.pointerId)}catch{}unlock();startDict()});
+  ['pointerup','pointercancel','lostpointercapture'].forEach(t=>d.addEventListener(t,stopDict));
+  d.addEventListener('click',()=>{if(voiceOff)typeNote()});
+  d.addEventListener('contextmenu',e=>e.preventDefault());
+  d.addEventListener('keydown',e=>{if((e.key===' '||e.key==='Enter')&&!e.repeat){e.preventDefault();unlock();startDict()}});
+  d.addEventListener('keyup',e=>{if(e.key===' '||e.key==='Enter')stopDict()});
+}
 $('saveBtn').onclick=saveSheet;$('cancelBtn').onclick=closeSheet;$('delBtn').onclick=delSheet;
 $('sheetBg').onclick=e=>{if(e.target.id==='sheetBg')closeSheet()};
 addEventListener('keydown',e=>{if(e.key==='Escape'&&sheetId)closeSheet()});
 addEventListener('pointerdown',unlock,{once:true});
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){advance();render();if(wantWake)wake(true)}});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){advance();render();if(wantWake)wake(true)}else stopDict()});
 setInterval(()=>{if(document.visibilityState==='visible'){advance();renderTimer()}},250);
 
 /* keep an open note through a page reload */
